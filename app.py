@@ -73,7 +73,11 @@ BAIRROS_REFERENCIA = [
     "São Sebastião",
 ]
 
-st.set_page_config(page_title="Maquete Hidrológica de Humaitá", layout="wide")
+st.set_page_config(
+    page_title="Maquete Hidrológica de Humaitá",
+    layout="wide",
+    initial_sidebar_state="collapsed",
+)
 
 st.markdown(
     """
@@ -83,12 +87,41 @@ section[data-testid="stSidebar"] {background: #111a2e;}
 section[data-testid="stSidebar"] * {color: #e2e8f0;}
 section[data-testid="stSidebar"] input {color: #0f172a;}
 header[data-testid="stHeader"] {background: transparent;}
+[data-testid="stSidebarCollapsedControl"] *, [data-testid="collapsedControl"] *,
+[data-testid="stExpandSidebarButton"] * {color: #e2e8f0;}
 .block-container {padding-top: 2.2rem; padding-bottom: 1rem;}
-.kpis {display:grid; grid-template-columns:repeat(4,1fr); gap:12px; margin:6px 0 12px;}
-.kpi {background:#111a2e; border:1px solid #1e293b; border-radius:12px; padding:12px 16px;}
+[data-testid="stCaptionContainer"], [data-testid="stCaptionContainer"] p {color: #94a3b8; opacity: 1;}
+[data-testid="stTabs"] [role="tab"] p {color: #e2e8f0;}
+[data-testid="stExpander"] summary, [data-testid="stExpander"] summary * {color: #e2e8f0;}
+[data-testid="stExpander"] summary:hover {background: #111a2e;}
+.aviso-controles {background:#111a2e; border:1px solid #1e293b; border-radius:8px;
+    padding:6px 10px; margin-bottom:8px; font-size:.82rem; color:#cbd5e1;}
+.kpis {display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; margin:6px 0 12px;}
+.kpi {background:#111a2e; border:1px solid #1e293b; border-radius:12px; padding:12px 16px;
+    overflow-wrap:anywhere;}
 .kpi small {color:#94a3b8; display:block; font-size:.78rem;}
 .kpi b {font-size:1.55rem; color:#f8fafc;}
-@media (max-width:900px){.kpis{grid-template-columns:repeat(2,1fr);}}
+[data-testid="stDataFrame"] {max-width:100%; overflow-x:auto;}
+[data-testid="stDataFrame"] .dvn-scroller {-webkit-overflow-scrolling:touch;
+    scroll-behavior:smooth; overscroll-behavior-x:contain;}
+@media (max-width:900px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr));}}
+
+@media (max-width: 768px) {
+    /* cabeçalho opaco: o texto não passa por trás do botão >> ao rolar */
+    header[data-testid="stHeader"] {background: #0b1120;}
+    .block-container {padding: 3.5rem .6rem 1rem !important;}
+    .stApp h3 {font-size:1.15rem;}
+    .stApp h4 {font-size:1.02rem;}
+    .kpis {gap:8px;}
+    .kpi {padding:8px 10px;}
+    .kpi b {font-size:1.15rem;}
+    .kpi small {font-size:.72rem;}
+    /* altura do mapa 3D (vale no lugar do controle "Altura da visualização") */
+    [data-testid="stElementContainer"]:has(iframe), .element-container:has(iframe) {
+        height:auto !important; flex-basis:auto !important;}
+    .block-container iframe {
+        width:100% !important; height:55vh !important; min-height:420px !important;}
+}
 </style>
 """,
     unsafe_allow_html=True,
@@ -727,24 +760,28 @@ def b64(arr):
 # ----------------------------------------------------------------------------
 HTML = r"""<!DOCTYPE html>
 <html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
 html,body{margin:0;height:100%;overflow:hidden;font-family:system-ui,sans-serif}
-body{background:radial-gradient(ellipse at 50% 30%,#1e293b,#0b1120 70%)}
-#ui{position:absolute;left:12px;top:12px;display:flex;gap:6px}
+body{display:flex;flex-direction:column;background:radial-gradient(ellipse at 50% 30%,#1e293b,#0b1120 70%)}
+#ui{display:flex;flex-wrap:wrap;gap:6px;padding:8px;flex:none}
 button{background:#1e293bdd;color:#e2e8f0;border:1px solid #334155;border-radius:8px;padding:6px 12px;cursor:pointer}
-#info{position:absolute;right:14px;bottom:10px;color:#94a3b8;font-size:12px;text-align:right}
-#cred{position:absolute;left:12px;bottom:8px;color:#cbd5e1;font-size:11px;text-shadow:0 1px 2px #000}
-#erro{position:absolute;inset:0;display:none;place-items:center;color:#fecaca;padding:30px;text-align:center}
+#cena{flex:1;min-height:0;overflow:hidden}
+#cena canvas{display:block}
+#erro{display:none;color:#fecaca;padding:20px;text-align:center}
+@media (max-width:768px){
+  #ui{gap:4px;padding:4px}
+  button{flex:1 1 30%;padding:7px 4px;font-size:12px}
+}
 </style>
 <script type="importmap">{"imports":{
 "three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
 "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
 </head><body>
 <div id="ui"><button id="iso">Perspectiva</button><button id="topo">Vista de topo</button><button id="norte">Vista do sul</button><button id="bBairros">Bairros</button><button id="bMarc">Marcadores</button><button id="bCasas">Casas 3D</button></div>
-<div id="cred"></div>
-<div id="info">Arraste: girar · Scroll: zoom · Botão direito: mover<br>N ↑ (vista de topo) · relevo com exagero vertical</div>
 <div id="erro">Não foi possível carregar a maquete. Verifique a internet (Three.js vem do CDN jsdelivr) e se o WebGL está ativo.</div>
-<script>window.addEventListener('error',()=>{document.getElementById('erro').style.display='grid'},true);</script>
+<div id="cena"></div>
+<script>window.addEventListener('error',()=>{document.getElementById('erro').style.display='block'},true);</script>
 <script type="module">
 import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
@@ -759,7 +796,9 @@ for (let j=0;j<ny-1;j++) for (let i=0;i<nx-1;i++){ const k=j*nx+i;
   cel[j*(nx-1)+i] = DENTRO[k]+DENTRO[k+1]+DENTRO[k+nx]+DENTRO[k+nx+1] >= 2; }
 const temCel = (i,j) => i>=0 && j>=0 && i<nx-1 && j<ny-1 && cel[j*(nx-1)+i];
 const grupos = {bairros:new THREE.Group(), marc:new THREE.Group(), casas:new THREE.Group()};
-document.getElementById('cred').textContent = D.credito;
+const cena = document.getElementById('cena');
+const larguraCena = () => Math.max(cena.clientWidth, 1), alturaCena = () => Math.max(cena.clientHeight, 1);
+const MOVEL = innerWidth <= 768;
 const W = (nx-1)*passo, H = (ny-1)*passo;
 let zmin = Infinity; for (const v of Z) zmin = Math.min(zmin, v);
 const Y = e => (e - zmin) * ex;
@@ -776,14 +815,14 @@ function hTerr(u, v){
 
 const renderer = new THREE.WebGLRenderer({antialias:true, alpha:true});
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-renderer.setSize(innerWidth, innerHeight);
+renderer.setSize(larguraCena(), alturaCena());
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-document.body.prepend(renderer.domElement);
+cena.appendChild(renderer.domElement);
 const scene = new THREE.Scene();
 for (const g of Object.values(grupos)) scene.add(g);
 const R = Math.max(W,H);
-const camera = new THREE.PerspectiveCamera(38, innerWidth/innerHeight, R/500, R*10);
+const camera = new THREE.PerspectiveCamera(38, larguraCena()/alturaCena(), R/500, R*10);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.maxPolarAngle = Math.PI*0.48;
 
@@ -956,17 +995,24 @@ if (D.arvores.length){
 }
 
 // ---------- rótulos: bairros e marcadores ----------
+const rotulos = [];                                 // usados no controle de colisão
 function placa(titulo, sub, corB, escala){
   const cv=document.createElement('canvas'), g=cv.getContext('2d');
   g.font='bold 40px system-ui';
-  cv.width=Math.ceil(Math.max(g.measureText(titulo).width, 200))+48; cv.height=sub?112:64;
-  g.fillStyle='rgba(15,23,42,0.88)'; g.beginPath(); g.roundRect(3,3,cv.width-6,cv.height-6,18); g.fill();
-  g.strokeStyle=corB; g.lineWidth=5; g.stroke();
-  g.textAlign='center'; g.fillStyle='#f8fafc'; g.font='bold 40px system-ui'; g.fillText(titulo,cv.width/2,45);
-  if (sub){ g.fillStyle=corB; g.font='bold 34px system-ui'; g.fillText(sub,cv.width/2,93); }
+  const larguraTexto = Math.max(g.measureText(titulo).width, MOVEL?0:200);
+  if (sub) g.font='bold 34px system-ui';
+  const larguraSub = sub && MOVEL ? g.measureText(sub).width : 0;
+  cv.width=Math.ceil(Math.max(larguraTexto, larguraSub))+(MOVEL?20:48);
+  cv.height=sub?(MOVEL?96:112):(MOVEL?52:64);
+  const base = MOVEL?38:45, baseSub = MOVEL?80:93;
+  g.fillStyle='rgba(15,23,42,0.88)'; g.beginPath(); g.roundRect(3,3,cv.width-6,cv.height-6,MOVEL?12:18); g.fill();
+  g.strokeStyle=corB; g.lineWidth=MOVEL?3:5; g.stroke();
+  g.textAlign='center'; g.fillStyle='#f8fafc'; g.font='bold 40px system-ui'; g.fillText(titulo,cv.width/2,base);
+  if (sub){ g.fillStyle=corB; g.font='bold 34px system-ui'; g.fillText(sub,cv.width/2,baseSub); }
   const tex=new THREE.CanvasTexture(cv); tex.colorSpace=THREE.SRGBColorSpace;
   const s=new THREE.Sprite(new THREE.SpriteMaterial({map:tex, sizeAttenuation:false, depthTest:false}));
   s.scale.set(cv.width*escala, cv.height*escala, 1); s.center.set(0.5,0); s.renderOrder=10;
+  s.userData={w:cv.width, h:cv.height, escala};
   return s;
 }
 const linha = (pts, c) => new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts.map(p=>new THREE.Vector3(...p))),
@@ -976,22 +1022,56 @@ D.bairros.forEach((b,n)=>{
   const y=hTerr(b.u,b.v), alto=y+R*(0.018+0.012*(n%3));
   const s=placa(b.nome, b.pct===null?'':b.pct+'% alagado', b.pct>0?'#60a5fa':'#fde047', 0.00020);
   s.position.set(X(b.u),alto,ZZ(b.v));
-  grupos.bairros.add(linha([[X(b.u),y,ZZ(b.v)],[X(b.u),alto,ZZ(b.v)]], '#fde047'), s);
+  const haste=linha([[X(b.u),y,ZZ(b.v)],[X(b.u),alto,ZZ(b.v)]], '#fde047');
+  grupos.bairros.add(haste, s);
+  rotulos.push({s, haste, grupo:grupos.bairros, fonte:11, peso:b.pct||0});
 });
 D.pontos.forEach((m,n)=>{
   const y=hTerr(m.u,m.v), alto=y+R*(0.07+0.022*(n%3)), c=m.alagado?'#ef4444':'#22c55e';
   const bola=new THREE.Mesh(new THREE.SphereGeometry(R*0.004,16,12), new THREE.MeshBasicMaterial({color:c}));
   bola.position.set(X(m.u),y+R*0.003,ZZ(m.v));
   const s=placa(m.nome, m.alagado?'ALAGADO':'SEGURO', c, 0.00024); s.position.set(X(m.u),alto,ZZ(m.v));
-  grupos.marc.add(linha([[X(m.u),y,ZZ(m.v)],[X(m.u),alto,ZZ(m.v)]], '#e2e8f0'), bola, s);
+  const haste=linha([[X(m.u),y,ZZ(m.v)],[X(m.u),alto,ZZ(m.v)]], '#e2e8f0');
+  grupos.marc.add(haste, bola, s);
+  rotulos.push({s, haste, grupo:grupos.marc, fonte:12, peso:1000});   // marcadores têm prioridade
 });
+rotulos.sort((a,b)=>b.peso-a.peso);
+
+// Só em tela estreita: tamanho fixo em pixels e esconde o que colidir (aproximar o zoom revela)
+function organizarRotulos(){
+  const w=larguraCena(), h=alturaCena();
+  const k = 2*Math.tan(THREE.MathUtils.degToRad(camera.fov/2));
+  const ocupadas=[], p=new THREE.Vector3();
+  camera.updateMatrixWorld();
+  for (const r of rotulos){
+    const {s, haste} = r, u=s.userData;
+    if (w > 768){                                   // tela larga: aparência original
+      s.scale.set(u.w*u.escala, u.h*u.escala, 1); s.center.x=0.5; s.visible=haste.visible=true; continue;
+    }
+    const esc = r.fonte/40*k/h;
+    s.scale.set(u.w*esc, u.h*esc, 1);
+    if (!r.grupo.visible) continue;
+    p.copy(s.position).project(camera);
+    const lw=u.w*r.fonte/40, lh=u.h*r.fonte/40;
+    const ax=(p.x+1)/2*w, y=(1-p.y)/2*h - lh;
+    const x=(ax>=0 && ax<=w) ? Math.min(Math.max(ax-lw/2,2), w-lw-2) : ax-lw/2;   // não corta na borda
+    s.center.x=(ax-x)/lw;
+    const cabe = p.z>-1 && p.z<1 && !ocupadas.some(o=>
+      x<o[0]+o[2]+3 && x+lw+3>o[0] && y<o[1]+o[3]+3 && y+lh+3>o[1]);
+    s.visible=haste.visible=cabe;
+    if (cabe) ocupadas.push([x,y,lw,lh]);
+  }
+}
 for (const [id,g] of [['bBairros',grupos.bairros],['bMarc',grupos.marc],['bCasas',grupos.casas]])
   document.getElementById(id).onclick=()=>{ g.visible=!g.visible; renderer.shadowMap.needsUpdate=true; desenhar(); };
 
 // ---------- câmera (mantida entre mudanças do slider) ----------
-const desenhar = () => renderer.render(scene,camera);
+const desenhar = () => { organizarRotulos(); renderer.render(scene,camera); };
 const vistas = {iso:[0.48,0.85,1.08], topo:[0,1.75,0.001], norte:[0,0.55,1.5]};
-function vista(nome){ const v=vistas[nome]; controls.target.set(0,0,0); camera.position.set(v[0]*R,v[1]*R,v[2]*R); controls.update(); desenhar(); }
+function vista(nome){
+  const v=vistas[nome], f=R*(innerWidth<=768 ? Math.max(1.4, 1.4/camera.aspect) : 1);   // afasta no celular
+  controls.target.set(0,0,0); camera.position.set(v[0]*f,v[1]*f,v[2]*f); controls.update(); desenhar();
+}
 for (const n in vistas) document.getElementById(n).onclick=()=>vista(n);
 vista('iso');
 try{
@@ -1000,7 +1080,8 @@ try{
 }catch(e){}
 controls.addEventListener('change',()=>{ desenhar();
   try{ sessionStorage.setItem('cam_humaita_v2', JSON.stringify({p:camera.position.toArray(), t:controls.target.toArray()})); }catch(e){} });
-addEventListener('resize',()=>{ camera.aspect=innerWidth/innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth,innerHeight); desenhar(); });
+new ResizeObserver(()=>{ camera.aspect=larguraCena()/alturaCena(); camera.updateProjectionMatrix();
+  renderer.setSize(larguraCena(), alturaCena()); desenhar(); }).observe(cena);
 desenhar();
 </script></body></html>
 """
@@ -1025,7 +1106,14 @@ def main():
             value=False,
             help="Ignora depressões isoladas sem ligação superficial com o rio.",
         )
-        altura_view = st.slider("Altura da visualização (px)", 500, 1000, 700, 50)
+        altura_view = st.slider(
+            "Altura da visualização (px)",
+            500,
+            1000,
+            700,
+            50,
+            help="No celular, a altura se ajusta sozinha à tela.",
+        )
         visual = st.radio(
             "Aparência do terreno", ["Satélite (fiel)", "Maquete ilustrada"]
         )
@@ -1054,6 +1142,7 @@ def main():
 
     x0, y1, passo = d["x0"], d["y1"], d["passo"]
     nx, ny = d["nx"], d["ny"]
+    avisos = list(d["avisos"])  # exibidos juntos em "Detalhes técnicos"
 
     # Marcadores: arquivo opcional > estimativa automática > edição manual
     base = pd.DataFrame(d["pontos_auto"])
@@ -1111,7 +1200,7 @@ def main():
                 "imagem_humaita.tif" if local else "Esri, Maxar, Earthstar Geographics"
             )
         except Exception as erro:
-            st.warning(
+            avisos.append(
                 f"Imagem de satélite indisponível ({erro}). Mostrando a maquete ilustrada."
             )
     hectares = inundada.sum() * passo * passo / 10_000
@@ -1179,7 +1268,6 @@ def main():
         "dentro": b64(d["dentro"].astype("uint8")),
         "imagem": imagem,
         "bairros": bairros,
-        "credito": credito,
         "predios": predios,
         "ruas": d["ruas"] if ruas_on else [],
         "arvores": [] if imagem else d["arvores"],
@@ -1190,8 +1278,11 @@ def main():
     )
     components.html(HTML.replace("__DADOS__", conteudo), height=altura_view)
 
-    for aviso in d["avisos"]:
-        st.warning(aviso)
+    st.caption(
+        "Girar: arraste (1 dedo) · Zoom: pinça ou scroll · Mover: 2 dedos ou botão direito. "
+        "N ↑ na vista de topo · relevo com exagero vertical."
+    )
+    st.caption(credito)
     st.caption(
         f"Lidos: {len(d['ruas'])} trechos de rua e {len(predios)} edificações mapeadas no OSM. "
         "Casas não mapeadas não entram na contagem."
@@ -1204,18 +1295,26 @@ def main():
             pd.DataFrame(linhas_tabela).sort_values("Alagado (%)", ascending=False),
             hide_index=True,
         )
+
+    notas = []
     if faltam:
-        st.info(
+        notas.append(
             f"{len(nomes)} bairros exibidos ({d['fonte_bairros']}). Conferir se faltam: "
             + ", ".join(faltam)
         )
-
     if fora:
-        st.warning("Marcadores fora do recorte: " + ", ".join(fora))
+        avisos.append("Marcadores fora do recorte: " + ", ".join(fora))
     if d["nivel_rio"] is None:
-        st.info(
+        notas.append(
             "Rio não detectado no MDE. Exporte o polígono do Rio Madeira como rio_humaita.geojson."
         )
+    if avisos or notas:
+        with st.expander("ℹ️ Detalhes técnicos dos dados"):
+            for aviso in avisos:
+                st.warning(aviso)
+            for nota in notas:
+                st.info(nota)
+
     st.caption(
         "Modelo didático de inundação por cota (sem hidráulica). O Copernicus DEM é um modelo de superfície "
         "(inclui copas e telhados) e suas cotas não equivalem à leitura da régua do rio. "
@@ -1263,6 +1362,11 @@ Não substitui os alertas e mapas oficiais da Defesa Civil.
 
 st.sidebar.markdown(
     "Feito por **Eduardo Batista**  \n[Meu portfólio](https://eduardobatista-glitch.github.io/portfolio_/)"
+)
+st.markdown(
+    '<div class="aviso-controles">🌊 Os controles da cota do rio ficam no menu do canto '
+    "superior esquerdo (<b>&gt;&gt;</b>).</div>",
+    unsafe_allow_html=True,
 )
 st.markdown(
     "Esse simulador 3D serve para visualizar com antecedência o impacto exato da subida do Rio Madeira "
