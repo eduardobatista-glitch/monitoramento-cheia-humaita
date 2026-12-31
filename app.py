@@ -1255,17 +1255,19 @@ Não substitui os alertas e mapas oficiais da Defesa Civil.
 ---
 **Feito por Eduardo Batista**, graduando em Engenharia Agronômica (UFAM, Humaitá).
 [Meu portfólio](https://eduardobatista-glitch.github.io/portfolio_/)
+
+[Meu GitHub](https://github.com/eduardobatista-glitch)
 """
     )
 
 
 st.sidebar.markdown(
     "Feito por **Eduardo Batista**  \n[Meu portfólio](https://eduardobatista-glitch.github.io/portfolio_/)"
-    st.markdown(
+)
+st.markdown(
     "Esse simulador 3D serve para visualizar com antecedência o impacto exato da subida do Rio Madeira "
     "em cada rua, casa e bairro de Humaitá, transformando números abstratos (como a cota do rio em metros) "
     "em uma imagem clara e fácil de entender."
-)
 )
 aba_simulador, aba_sobre = st.tabs(["Simulador", "Sobre o projeto"])
 with aba_sobre:
