@@ -1425,7 +1425,7 @@ st.sidebar.markdown(
     "Feito por **Eduardo Batista**  \n[Meu portfólio](https://eduardobatista-glitch.github.io/portfolio_/)"
 )
 st.markdown(
-    '<div class="aviso-controles">🌊 Os controles da cota do rio ficam no menu do canto '
+    '<div class="aviso-controles"> Os controles da cota do rio ficam no menu do canto '
     "superior esquerdo (<b>&gt;&gt;</b>).</div>",
     unsafe_allow_html=True,
 )
