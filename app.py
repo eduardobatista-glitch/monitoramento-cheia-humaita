@@ -50,6 +50,14 @@ ARQ_BAIRROS = PASTA / "bairros_humaita.geojson"
 ARQ_IMAGEM = PASTA / "imagem_humaita.tif"
 BAIXADOS = PASTA / "dados_baixados"
 COD_MUN = "1301704"  # Humaitá (AM)
+# Altitude do zero da régua no MDE (~10,0 m na régua equivalem a ~44,0 m no terreno)
+OFFSET_REGUA_MDE = 34.0
+# Marcos do rio na escala da régua (m)
+CENARIOS = {
+    "Estiagem (~10,2 m)": 10.2,
+    "Cheia 2025 (~23,1 m)": 23.1,
+    "Recorde 2014 (~25,5 m)": 25.5,
+}
 IBGE = (
     "https://geoftp.ibge.gov.br/organizacao_do_territorio/malhas_territoriais/"
     "malhas_de_setores_censitarios__divisoes_intramunicipais/censo_2022/"
@@ -86,6 +94,8 @@ st.markdown(
 section[data-testid="stSidebar"] {background: #111a2e;}
 section[data-testid="stSidebar"] * {color: #e2e8f0;}
 section[data-testid="stSidebar"] input {color: #0f172a;}
+section[data-testid="stSidebar"] [data-testid="stBaseButton-secondary"] {background: #1e293b;
+    border: 1px solid #334155;}
 header[data-testid="stHeader"] {background: transparent;}
 [data-testid="stSidebarCollapsedControl"] *, [data-testid="collapsedControl"] *,
 [data-testid="stExpandSidebarButton"] * {color: #e2e8f0;}
@@ -1098,12 +1108,27 @@ def main():
 
     with st.sidebar:
         st.header("Cheia do Rio Madeira")
-        cota = st.slider(
-            "Cota de inundação (m)", 44.0, 55.0, 47.0, 0.1, format="%.1f m"
+        st.session_state.setdefault("cota_regua", 15.0)
+        cota_regua = st.slider(
+            "Cota de inundação (m)",
+            min_value=10.0,
+            max_value=26.0,
+            step=0.1,
+            format="%.1f m",
+            key="cota_regua",
         )
+        for rotulo, valor in CENARIOS.items():
+            st.button(
+                rotulo,
+                on_click=st.session_state.update,
+                kwargs={"cota_regua": valor},
+                use_container_width=True,
+            )
+        cota_mde = cota_regua + OFFSET_REGUA_MDE
+        st.caption(f"Altitude equivalente no terreno (MDE): {cota_mde:.1f} m")
         conectada = st.checkbox(
             "Só água conectada ao rio",
-            value=False,
+            value=True,
             help="Ignora depressões isoladas sem ligação superficial com o rio.",
         )
         altura_view = st.slider(
@@ -1159,8 +1184,12 @@ def main():
             )
     with st.sidebar.expander("Marcadores (ajuste E/N pelo QGIS)"):
         tabela = st.data_editor(base, num_rows="dynamic", hide_index=True, key="pontos")
+    st.sidebar.info(
+        "Simulação visual educativa baseada em modelo digital de elevação, complementar "
+        "aos boletins oficiais da ANA e da Defesa Civil de Humaitá."
+    )
 
-    agua = mascara_alagada(d, cota, conectada)
+    agua = mascara_alagada(d, cota_mde, conectada)
     inundada = agua & ~d["rio"] & d["cidade"]
 
     # % alagado por bairro
@@ -1210,7 +1239,7 @@ def main():
         lin = np.clip(np.rint((y1 - np.asarray(ys)) / passo).astype(int), 0, ny - 1)
         cotas = amostrar(d["z"], x0, y1, passo, xs, ys)
         perto = ndimage.binary_dilation(agua) if conectada else agua
-        return (cotas < cota) & (perto[lin, col] if conectada else True)
+        return (cotas < cota_mde) & (perto[lin, col] if conectada else True)
 
     predios, atingidos = [], 0
     if d["predios"]:
@@ -1239,10 +1268,10 @@ def main():
             }
         )
 
-    risco, cor_risco = classificar(cota)
+    risco, cor_risco = classificar(cota_mde)
     st.markdown("### Maquete Hidrológica 3D · Humaitá (AM)")
     pct = 100 * atingidos / len(predios) if predios else 0
-    cota_txt = f"{cota:.1f}".replace(".", ",")
+    cota_txt = f"{cota_regua:.1f}".replace(".", ",")
     ha_txt = f"{hectares:,.1f}".replace(",", "X").replace(".", ",").replace("X", ".")
     st.markdown(
         f"""<div class="kpis">
@@ -1258,7 +1287,7 @@ def main():
         "nx": nx,
         "ny": ny,
         "passo": passo,
-        "cota": cota,
+        "cota": cota_mde,
         "ex": ex,
         "ep": ep,
         "nivelRio": d["nivel_rio"],
