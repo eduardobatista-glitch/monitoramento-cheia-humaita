@@ -355,9 +355,9 @@ def bloco_tiles(limites3857, zoom):
 
 
 @st.cache_data(show_spinner="Baixando imagem de satélite...")
-def imagem_satelite(x0, y0, x1, y1, zoom, mtime_local):
+def imagem_satelite(x0, y0, x1, y1, zoom, mtime_local, lado_max=4096):
     """Imagem RGB alinhada à maquete (UTM), devolvida como JPEG em base64."""
-    largura = min(4096, int((x1 - x0) / 1.2))
+    largura = min(lado_max, int((x1 - x0) / 1.2))
     altura = max(1, int(largura * (y1 - y0) / (x1 - x0)))
     destino_tr = from_bounds(x0, y0, x1, y1, largura, altura)
     saida = np.zeros((3, altura, largura), dtype="uint8")
@@ -412,7 +412,7 @@ def imagem_satelite(x0, y0, x1, y1, zoom, mtime_local):
 # ----------------------------------------------------------------------------
 # Geoprocessamento (cacheado)
 # ----------------------------------------------------------------------------
-@st.cache_data(show_spinner="Processando relevo, edificações e ruas...")
+@st.cache_resource(show_spinner="Processando relevo, edificações e ruas...", max_entries=3)
 def preparar(chave, faixa_rio, sigma, limiar_area):
     dem, transf, invalido = ler_dem()
     predios = ler_vetor(ARQ_PREDIOS, ["Polygon", "MultiPolygon"])
@@ -761,6 +761,20 @@ def mascara_alagada(d, cota, conectada):
     return agua
 
 
+@st.cache_data(show_spinner=False, max_entries=200)
+def agua_em_cache(chave_dados, cota, conectada, _d):
+    """Máscara d'água por cota: voltar a uma cota já vista não recalcula."""
+    return mascara_alagada(_d, cota, conectada)
+
+
+def reduzir(grade, fator):
+    """Amostra a grade só para o desenho 3D (os cálculos usam a grade completa)."""
+    ny, nx = grade.shape
+    lins = np.minimum(np.arange(0, ny - 1 + fator, fator), ny - 1)
+    cols = np.minimum(np.arange(0, nx - 1 + fator, fator), nx - 1)
+    return grade[np.ix_(lins, cols)]
+
+
 def b64(arr):
     return base64.b64encode(arr.tobytes()).decode("ascii")
 
@@ -798,7 +812,7 @@ import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 
 const D = __DADOS__;
 const bytes = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
-const Z = new Float32Array(bytes(D.z).buffer), RIO = bytes(D.rio), AGUA = bytes(D.agua);
+const Z = Float32Array.from(new Int16Array(bytes(D.z).buffer), v => v/100), RIO = bytes(D.rio), AGUA = bytes(D.agua);
 const {nx, ny, passo, cota, ex, ep} = D;
 const DENTRO = bytes(D.dentro);
 const cel = new Uint8Array((nx-1)*(ny-1));
@@ -880,7 +894,7 @@ const cor = h => new THREE.Color(h);
   let mat = new THREE.MeshStandardMaterial({vertexColors:true, roughness:1});
   if (D.imagem){
     const uv = new Float32Array(nx*ny*2);
-    for (let j=0;j<ny;j++) for (let i=0;i<nx;i++) uv.set([i/(nx-1), 1-j/(ny-1)], (j*nx+i)*2);
+    for (let j=0;j<ny;j++) for (let i=0;i<nx;i++) uv.set([i/(nx-1)*D.ku, 1-j/(ny-1)*D.kv], (j*nx+i)*2);
     g.setAttribute('uv', new THREE.BufferAttribute(uv,2));
     const tex = new THREE.TextureLoader().load('data:image/jpeg;base64,'+D.imagem, ()=>desenhar());
     tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
@@ -1146,6 +1160,11 @@ def main():
         ruas_on = (
             st.checkbox("Desenhar ruas por cima", value=False) if satelite else True
         )
+        leve = st.checkbox(
+            "Mapa 3D leve (mais rápido)",
+            value=True,
+            help="Reduz a malha e a imagem enviadas ao navegador. Os cálculos não mudam.",
+        )
         with st.expander("Aparência e recorte"):
             ex = st.slider("Exagero vertical do relevo", 1.0, 10.0, 4.0, 0.5)
             ep = st.slider("Escala de altura de casas e árvores", 1.0, 4.0, 2.0, 0.25)
@@ -1189,7 +1208,7 @@ def main():
         "aos boletins oficiais da ANA e da Defesa Civil de Humaitá."
     )
 
-    agua = mascara_alagada(d, cota_mde, conectada)
+    agua = agua_em_cache((chave, faixa_rio, sigma, limiar), cota_mde, conectada, d)
     inundada = agua & ~d["rio"] & d["cidade"]
 
     # % alagado por bairro
@@ -1223,7 +1242,13 @@ def main():
         try:
             local = ARQ_IMAGEM.stat().st_mtime if ARQ_IMAGEM.exists() else 0
             imagem = imagem_satelite(
-                x0, y1 - (ny - 1) * passo, x0 + (nx - 1) * passo, y1, zoom, local
+                x0,
+                y1 - (ny - 1) * passo,
+                x0 + (nx - 1) * passo,
+                y1,
+                zoom,
+                local,
+                lado_max=2048 if leve else 4096,
             )
             credito += " · Imagem: " + (
                 "imagem_humaita.tif" if local else "Esri, Maxar, Earthstar Geographics"
@@ -1283,18 +1308,25 @@ def main():
         unsafe_allow_html=True,
     )
 
+    # Malha do desenho: metade da resolução no modo leve (só em grades grandes)
+    fator = 2 if leve and max(nx, ny) > 300 else 1
+    relevo = reduzir(d["z"], fator)
+    ny3, nx3 = relevo.shape
     dados = {
-        "nx": nx,
-        "ny": ny,
-        "passo": passo,
+        "nx": nx3,
+        "ny": ny3,
+        "passo": passo * fator,
+        # mantém a imagem de satélite alinhada quando a malha reduzida passa um pouco da borda
+        "ku": (nx3 - 1) * fator / (nx - 1),
+        "kv": (ny3 - 1) * fator / (ny - 1),
         "cota": cota_mde,
         "ex": ex,
         "ep": ep,
         "nivelRio": d["nivel_rio"],
-        "z": b64(d["z"]),
-        "rio": b64(d["rio"].astype("uint8")),
-        "agua": b64(inundada.astype("uint8")),
-        "dentro": b64(d["dentro"].astype("uint8")),
+        "z": b64(np.rint(relevo * 100).astype("<i2")),  # centímetros
+        "rio": b64(reduzir(d["rio"], fator).astype("uint8")),
+        "agua": b64(reduzir(inundada, fator).astype("uint8")),
+        "dentro": b64(reduzir(d["dentro"], fator).astype("uint8")),
         "imagem": imagem,
         "bairros": bairros,
         "predios": predios,
