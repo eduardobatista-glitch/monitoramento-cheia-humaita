@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
-Simulador Hidrológico 3D e Maquete Urbana Interativa de Humaitá (AM)
-Streamlit (geoprocessamento em Python) + Three.js (maquete 3D)
+Dinâmica Fluvial do Rio Madeira – Humaitá/AM
+Streamlit (geoprocessamento em Python) + Three.js (visualização 3D)
 
 Arquivos na mesma pasta:
     relevo_humaita.tiff, predios_humaita.geojson, ruas_humaita.geojson
@@ -82,7 +82,7 @@ BAIRROS_REFERENCIA = [
 ]
 
 st.set_page_config(
-    page_title="Maquete Hidrológica de Humaitá",
+    page_title="Dinâmica Fluvial do Rio Madeira – Humaitá/AM",
     layout="wide",
     initial_sidebar_state="collapsed",
 )
@@ -147,6 +147,13 @@ def assinatura(*arquivos):
 
 
 def ler_vetor(caminho, tipos):
+    return _ler_vetor_cache(str(caminho), tuple(tipos), assinatura(caminho))
+
+
+@st.cache_data(show_spinner=False, max_entries=16)
+def _ler_vetor_cache(caminho, tipos, versao):
+    """'versao' (data do arquivo) entra na chave: reexportar no QGIS recarrega."""
+    caminho = Path(caminho)
     if not caminho.exists():
         return gpd.GeoDataFrame(geometry=[], crs=CRS_ALVO)
     gdf = gpd.read_file(caminho)
@@ -164,6 +171,11 @@ def ler_vetor(caminho, tipos):
 
 
 def ler_dem():
+    return _ler_dem_cache(assinatura(ARQ_DEM))
+
+
+@st.cache_data(show_spinner=False, max_entries=1)
+def _ler_dem_cache(versao):
     with rasterio.open(ARQ_DEM) as src:
         if src.crs is None:
             raise ValueError(
@@ -246,6 +258,7 @@ def baixar_ibge(tipo):
     return destino
 
 
+@st.cache_data(show_spinner=False)
 def ler_ibge(tipo):
     """Só Humaitá; guarda um recorte pequeno para não reler o estado inteiro."""
     recorte = BAIXADOS / f"humaita_{tipo}.geojson"
@@ -284,6 +297,30 @@ def limite_da_cidade(predios, ruas, avisos):
     return unary_union([g.buffer(90) for g in geoms]).buffer(-40), "aproximação"
 
 
+@st.cache_data(show_spinner=False, ttl=86400)
+def consultar_bairros_osm(oeste, sul, leste, norte):
+    """Bairros como pontos no OpenStreetMap (usado só se o IBGE falhar)."""
+    consulta = (
+        f'[out:json][timeout:60];nwr["place"~"suburb|neighbourhood|quarter"]'
+        f"({sul},{oeste},{norte},{leste});out center;"
+    )
+    r = requests.post(
+        "https://overpass-api.de/api/interpreter",
+        data={"data": consulta},
+        timeout=90,
+        headers=AGENTE,
+    )
+    r.raise_for_status()
+    return [
+        (
+            e["tags"]["name"],
+            Point(e.get("center", e)["lon"], e.get("center", e)["lat"]),
+        )
+        for e in r.json()["elements"]
+        if "name" in e.get("tags", {})
+    ]
+
+
 def bairros_da_cidade(limite, avisos):
     """Retorna (GeoDataFrame com 'nome', fonte). Geometria pode ser polígono ou ponto."""
     if ARQ_BAIRROS.exists():
@@ -313,25 +350,7 @@ def bairros_da_cidade(limite, avisos):
         oeste, sul, leste, norte = transform_bounds(
             CRS_ALVO, "EPSG:4326", *limite.bounds
         )
-        consulta = (
-            f'[out:json][timeout:60];nwr["place"~"suburb|neighbourhood|quarter"]'
-            f"({sul},{oeste},{norte},{leste});out center;"
-        )
-        r = requests.post(
-            "https://overpass-api.de/api/interpreter",
-            data={"data": consulta},
-            timeout=90,
-            headers=AGENTE,
-        )
-        r.raise_for_status()
-        itens = [
-            (
-                e["tags"]["name"],
-                Point(e.get("center", e)["lon"], e.get("center", e)["lat"]),
-            )
-            for e in r.json()["elements"]
-            if "name" in e.get("tags", {})
-        ]
+        itens = consultar_bairros_osm(oeste, sul, leste, norte)
         if itens:
             g = gpd.GeoDataFrame(
                 {"nome": [i[0] for i in itens]},
@@ -1121,10 +1140,10 @@ def main():
         st.stop()
 
     with st.sidebar:
-        st.header("Cheia do Rio Madeira")
+        st.header("Dinâmica Fluvial do Rio Madeira")
         st.session_state.setdefault("cota_regua", 15.0)
         cota_regua = st.slider(
-            "Cota de inundação (m)",
+            "Cota do Rio Madeira (m)",
             min_value=10.0,
             max_value=26.0,
             step=0.1,
@@ -1259,11 +1278,12 @@ def main():
             )
     hectares = inundada.sum() * passo * passo / 10_000
 
+    perto = ndimage.binary_dilation(agua) if conectada else None
+
     def molhado(xs, ys):
         col = np.clip(np.rint((np.asarray(xs) - x0) / passo).astype(int), 0, nx - 1)
         lin = np.clip(np.rint((y1 - np.asarray(ys)) / passo).astype(int), 0, ny - 1)
         cotas = amostrar(d["z"], x0, y1, passo, xs, ys)
-        perto = ndimage.binary_dilation(agua) if conectada else agua
         return (cotas < cota_mde) & (perto[lin, col] if conectada else True)
 
     predios, atingidos = [], 0
@@ -1294,7 +1314,7 @@ def main():
         )
 
     risco, cor_risco = classificar(cota_mde)
-    st.markdown("### Maquete Hidrológica 3D · Humaitá (AM)")
+    st.markdown("### Dinâmica Fluvial do Rio Madeira – Humaitá/AM")
     pct = 100 * atingidos / len(predios) if predios else 0
     cota_txt = f"{cota_regua:.1f}".replace(".", ",")
     ha_txt = f"{hectares:,.1f}".replace(",", "X").replace(".", ",").replace("X", ".")
@@ -1388,14 +1408,14 @@ def sobre():
         """
 ## Sobre o projeto
 
-Maquete 3D interativa da área urbana de Humaitá (AM) para visualizar cenários de cheia do Rio Madeira.
+Dinâmica Fluvial do Rio Madeira – Humaitá/AM: simulador 3D interativo da área urbana para visualizar cenários de estiagem e de cheia.
 
 ### Objetivo geral
-Mostrar, de forma visual e acessível, como diferentes cotas de inundação podem atingir a cidade.
+Mostrar, de forma visual e acessível, como o nível do Rio Madeira, da estiagem à cheia, se relaciona com a cidade.
 
 ### Objetivos específicos
 - Representar o relevo, os bairros, as ruas e as edificações da área urbana em 3D.
-- Simular a lâmina d'água em cotas de 44 a 55 metros.
+- Simular a lâmina d'água em cotas de 10 a 26 m na régua (cerca de 44 a 60 m no terreno).
 - Estimar a área submersa e as edificações atingidas em cada cenário.
 - Apoiar o ensino, a pesquisa e o diálogo sobre áreas de risco no município.
 
@@ -1430,8 +1450,8 @@ st.markdown(
     unsafe_allow_html=True,
 )
 st.markdown(
-    "Esse simulador 3D serve para visualizar com antecedência o impacto exato da subida do Rio Madeira "
-    "em cada rua, casa e bairro de Humaitá, transformando números abstratos (como a cota do rio em metros) "
+    "Este simulador 3D ajuda a visualizar a variação do Rio Madeira, da estiagem à cheia, e seus possíveis "
+    "efeitos nas ruas, casas e bairros de Humaitá, transformando números abstratos (como a cota do rio em metros) "
     "em uma imagem clara e fácil de entender."
 )
 aba_simulador, aba_sobre = st.tabs(["Simulador", "Sobre o projeto"])
