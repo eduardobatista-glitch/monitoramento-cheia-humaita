@@ -50,8 +50,8 @@ ARQ_BAIRROS = PASTA / "bairros_humaita.geojson"
 ARQ_IMAGEM = PASTA / "imagem_humaita.tif"
 BAIXADOS = PASTA / "dados_baixados"
 COD_MUN = "1301704"  # Humaitá (AM)
-# Altitude do zero da régua no MDE (~10,0 m na régua equivalem a ~44,0 m no terreno)
-OFFSET_REGUA_MDE = 34.0
+# Altitude do zero da régua no MDE (10,0 m na régua = 42,0 m no terreno); ajustável na barra lateral
+OFFSET_REGUA_MDE = 32.0
 # Nível tomado como "normal": água e edificações já abaixo dele não contam como impacto da cheia
 COTA_REFERENCIA = 15.0
 # Faixas do indicador, na escala da régua (m). Definidas pelo projeto; confira com a Defesa Civil.
@@ -907,7 +907,7 @@ const cor = h => new THREE.Color(h);
     pos.set([X(i*passo), Y(Z[k]), ZZ(j*passo)], k*3);
     const r = 0.5 + 0.5*Math.sin(i*0.21)*Math.cos(j*0.17) + 0.15*Math.sin((i*13+j*7)*1.7);
     if (RIO[k]) c.copy(leito);
-    else c.copy(grama).lerp(mata, Math.min(Math.max(r,0),1)).lerp(varzea, Math.min(Math.max((47.5-Z[k])/2.5,0),1));
+    else c.copy(grama).lerp(mata, Math.min(Math.max(r,0),1)).lerp(varzea, Math.min(Math.max((D.varzea-Z[k])/2.5,0),1));
     col.set([c.r,c.g,c.b], k*3);
   }
   for (let j=0;j<ny-1;j++) for (let i=0;i<nx-1;i++){
@@ -1166,8 +1166,7 @@ def main():
                 kwargs={"cota_regua": valor},
                 use_container_width=True,
             )
-        cota_mde = cota_regua + OFFSET_REGUA_MDE
-        st.caption(f"Altitude equivalente no terreno (MDE): {cota_mde:.1f} m")
+        legenda_mde = st.empty()  # preenchida depois de ler a calibração
         conectada = st.checkbox(
             "Só água conectada ao rio",
             value=True,
@@ -1194,14 +1193,24 @@ def main():
             help="Reduz a malha e a imagem enviadas ao navegador. Os cálculos não mudam.",
         )
         with st.expander("Aparência e recorte"):
-            ex = st.slider("Exagero vertical do relevo", 1.0, 10.0, 4.0, 0.5)
-            ep = st.slider("Escala de altura de casas e árvores", 1.0, 4.0, 2.0, 0.25)
+            offset = st.slider(
+                "Calibração zero da régua (m)",
+                min_value=30.0,
+                max_value=35.0,
+                value=OFFSET_REGUA_MDE,
+                step=0.1,
+                help="Altitude no MDE que corresponde a 0 m na régua. Menor valor = menos água.",
+            )
+            ex = st.slider("Exagero vertical do relevo", 1.0, 10.0, 2.5, 0.5)
+            ep = st.slider("Escala de altura de casas e árvores", 1.0, 4.0, 1.25, 0.25)
             faixa_rio = st.slider(
                 "Faixa do rio visível junto à orla (m)", 0, 800, 250, 50
             )
             zoom = st.select_slider("Detalhe do satélite (zoom)", [15, 16, 17, 18], 17)
             sigma = st.slider("Suavização do relevo", 0.4, 2.5, 1.0, 0.1)
             limiar = st.slider("Área mínima de prédio/galpão (m²)", 100, 800, 250, 25)
+        cota_mde = cota_regua + offset
+        legenda_mde.caption(f"Altitude equivalente no terreno (MDE): {cota_mde:.1f} m")
 
     try:
         chave = assinatura(
@@ -1239,7 +1248,7 @@ def main():
     agua = agua_em_cache((chave, faixa_rio, sigma, limiar), cota_mde, conectada, d)
     agua_ref = agua_em_cache(
         (chave, faixa_rio, sigma, limiar),
-        COTA_REFERENCIA + OFFSET_REGUA_MDE,
+        COTA_REFERENCIA + offset,
         conectada,
         d,
     )
@@ -1314,7 +1323,7 @@ def main():
         return molhado
 
     molhado = teste_molhado(agua, cota_mde)
-    molhado_ref = teste_molhado(agua_ref, COTA_REFERENCIA + OFFSET_REGUA_MDE)
+    molhado_ref = teste_molhado(agua_ref, COTA_REFERENCIA + offset)
 
     predios, atingidos, ja_baixas = [], 0, 0
     if d["predios"]:
@@ -1386,6 +1395,7 @@ def main():
         "ku": (nx3 - 1) * fator / (nx - 1),
         "kv": (ny3 - 1) * fator / (ny - 1),
         "cota": cota_mde,
+        "varzea": offset + 13.5,
         "ex": ex,
         "ep": ep,
         "nivelRio": d["nivel_rio"],
@@ -1466,7 +1476,7 @@ Mostrar, de forma visual e acessível, como o nível do Rio Madeira, da estiagem
 
 ### Objetivos específicos
 - Representar o relevo, os bairros, as ruas e as edificações da área urbana em 3D.
-- Simular a lâmina d'água em cotas de 10 a 26 m na régua (cerca de 44 a 60 m no terreno).
+- Simular a lâmina d'água em cotas de 10 a 26 m na régua (cerca de 42 a 58 m no terreno, com a calibração padrão).
 - Estimar a área submersa e as edificações atingidas em cada cenário.
 - Apoiar o ensino, a pesquisa e o diálogo sobre áreas de risco no município.
 
