@@ -718,30 +718,9 @@ def estimar_pontos(z, rio, x0, y1, passo, predios, ruas, geoms_predios):
         )
     )
 
-    # Trevo da BR-230: cruzamento da rodovia com via principal mais perto da cidade
-    trevo, origem = None, "posição provisória"
-    if len(ruas) and "highway" in ruas.columns:
-        mascara = eh_br230(ruas)
-        if mascara.any():
-            br = unary_union(list(ruas.geometry[mascara]))
-            outras = ruas[
-                ~mascara
-                & ruas["highway"].isin(["primary", "secondary", "tertiary", "trunk"])
-            ]
-            if len(outras):
-                inter = br.intersection(unary_union(list(outras.geometry)))
-                partes = [
-                    p.centroid
-                    for p in getattr(inter, "geoms", [inter])
-                    if not p.is_empty
-                ]
-                if partes:
-                    arr = np.array([[p.x, p.y] for p in partes])
-                    trevo = arr[np.argmin(np.linalg.norm(arr - meio, axis=1))]
-                    origem = "cruzamento no OSM"
-    res.append(
-        ("Trevo BR-230", trevo if trevo is not None else meio + [-1200, 0], origem)
-    )
+    # Trevo da BR-230: centro da rotatória BR-230/BR-319
+    # (lat -7,5236, lon -63,0338 em WGS84 -> E/N em SIRGAS 2000 / UTM 20S)
+    res.append(("Trevo BR-230", np.array([496271.0, 9168368.0]), "coordenada fixa"))
 
     # Igarapé: ponto mais baixo (fora do rio) no entorno urbano
     ix = np.clip(((centros[:, 0] - x0) / passo).astype(int), 0, nx - 1)
@@ -1314,10 +1293,19 @@ def main():
         """Devolve uma função que diz se cada ponto fica submerso na cota (MDE)."""
         perto = ndimage.binary_dilation(mascara) if conectada else None
 
-        def molhado(xs, ys):
+        def molhado(xs, ys, janela=False):
             col = np.clip(np.rint((np.asarray(xs) - x0) / passo).astype(int), 0, nx - 1)
             lin = np.clip(np.rint((y1 - np.asarray(ys)) / passo).astype(int), 0, ny - 1)
-            cotas = amostrar(d["z"], x0, y1, passo, xs, ys)
+            if janela:
+                # mediana da janela 3x3: um pixel isolado do MDE não decide o marcador
+                viz = [
+                    d["z"][np.clip(lin + dl, 0, ny - 1), np.clip(col + dc, 0, nx - 1)]
+                    for dl in (-1, 0, 1)
+                    for dc in (-1, 0, 1)
+                ]
+                cotas = np.median(viz, axis=0)
+            else:
+                cotas = amostrar(d["z"], x0, y1, passo, xs, ys)
             return (cotas < cota) & (perto[lin, col] if conectada else True)
 
         return molhado
@@ -1349,8 +1337,8 @@ def main():
         if not (0 <= u <= (nx - 1) * passo and 0 <= v <= (ny - 1) * passo):
             fora.append(str(r["nome"]))
             continue
-        molhada = bool(molhado([r["E"]], [r["N"]])[0])
-        baixa = bool(molhado_ref([r["E"]], [r["N"]])[0])
+        molhada = bool(molhado([r["E"]], [r["N"]], janela=True)[0])
+        baixa = bool(molhado_ref([r["E"]], [r["N"]], janela=True)[0])
         # nunca mostra SEGURO para um ponto que o modelo cobre de água
         if not molhada:
             situacao = "SEGURO"
