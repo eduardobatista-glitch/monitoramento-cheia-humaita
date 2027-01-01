@@ -700,27 +700,9 @@ def estimar_pontos(z, rio, x0, y1, passo, predios, ruas, geoms_predios):
     else:
         res.append(("Orla do Rio Madeira", meio + [600, 0], "posição provisória"))
 
-    # Bairro Santo Antônio: procura o nome nos atributos
-    achado = None
-    for gdf in (predios, ruas):
-        if achado is None and len(gdf) and "name" in gdf.columns:
-            m = gdf[
-                gdf["name"].fillna("").astype(str).str.contains("Santo Ant", case=False)
-            ]
-            if len(m):
-                c = unary_union(list(m.geometry)).centroid
-                achado = np.array([c.x, c.y])
-    res.append(
-        (
-            "Bairro Santo Antônio",
-            achado if achado is not None else meio + [-700, -700],
-            "nome no OSM" if achado is not None else "posição provisória",
-        )
-    )
-
-    # Trevo da BR-230: centro da rotatória BR-230/BR-319
-    # (lat -7,5236, lon -63,0338 em WGS84 -> E/N em SIRGAS 2000 / UTM 20S)
-    res.append(("Trevo BR-230", np.array([496271.0, 9168368.0]), "coordenada fixa"))
+    # Trevo da BR-230: centro da rotatória da rodovia na entrada da cidade (OpenStreetMap)
+    # (lat -7,51695, lon -63,03003 em WGS84 -> E/N em SIRGAS 2000 / UTM 20S)
+    res.append(("Trevo BR-230", np.array([496687.0, 9169103.0]), "rotatória no OSM"))
 
     # Igarapé: ponto mais baixo (fora do rio) no entorno urbano
     ix = np.clip(((centros[:, 0] - x0) / passo).astype(int), 0, nx - 1)
