@@ -52,6 +52,12 @@ BAIXADOS = PASTA / "dados_baixados"
 COD_MUN = "1301704"  # Humaitá (AM)
 # Altitude do zero da régua no MDE (~10,0 m na régua equivalem a ~44,0 m no terreno)
 OFFSET_REGUA_MDE = 34.0
+# Nível tomado como "normal": água e edificações já abaixo dele não contam como impacto da cheia
+COTA_REFERENCIA = 15.0
+# Faixas do indicador, na escala da régua (m). Definidas pelo projeto; confira com a Defesa Civil.
+LIMITE_ESTIAGEM = 12.0
+LIMITE_ATENCAO = 19.0
+LIMITE_ALTA = 22.0
 # Marcos do rio na escala da régua (m)
 CENARIOS = {
     "Estiagem (~10,2 m)": 10.2,
@@ -761,14 +767,16 @@ def estimar_pontos(z, rio, x0, y1, passo, predios, ruas, geoms_predios):
     ]
 
 
-def classificar(cota):
-    if cota <= 47.5:
-        return "Muito Alta", "#ef4444"
-    if cota <= 49.5:
-        return "Alta", "#f97316"
-    if cota <= 51.5:
-        return "Moderada", "#eab308"
-    return "Extrema", "#d946ef"
+def classificar(cota_regua):
+    """Situação do rio pela leitura da régua (não depende do MDE)."""
+    cota = round(cota_regua, 1)  # o slider pode devolver 18,999999...
+    if cota < LIMITE_ESTIAGEM:
+        return "Estiagem", "#eab308"
+    if cota < LIMITE_ATENCAO:
+        return "Normal", "#22c55e"
+    if cota < LIMITE_ALTA:
+        return "Atenção", "#f97316"
+    return "Alta", "#ef4444"
 
 
 def mascara_alagada(d, cota, conectada):
@@ -831,7 +839,7 @@ import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 
 const D = __DADOS__;
 const bytes = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
-const Z = Float32Array.from(new Int16Array(bytes(D.z).buffer), v => v/100), RIO = bytes(D.rio), AGUA = bytes(D.agua);
+const Z = Float32Array.from(new Int16Array(bytes(D.z).buffer), v => v/100), RIO = bytes(D.rio), AGUA = bytes(D.agua), REF = bytes(D.base);
 const {nx, ny, passo, cota, ex, ep} = D;
 const DENTRO = bytes(D.dentro);
 const cel = new Uint8Array((nx-1)*(ny-1));
@@ -967,7 +975,8 @@ function laminaDagua(mascara, nivel, hex, opac){
       roughness:0.18,metalness:0.15,depthWrite:false,side:THREE.DoubleSide}),false);
 }
 if (D.nivelRio !== null) laminaDagua(RIO, D.nivelRio + 0.04, '#0b3f75', 0.95);
-laminaDagua(AGUA, cota, '#1668b5', 0.72);
+laminaDagua(REF, cota, '#2f6f73', 0.6);                    // já baixo no nível de referência
+laminaDagua(AGUA.map((v,k)=>v && !REF[k]), cota, '#1668b5', 0.72);   // acréscimo da cheia
 
 // ---------- ruas ----------
 {
@@ -1063,17 +1072,17 @@ const linha = (pts, c) => new THREE.Line(new THREE.BufferGeometry().setFromPoint
 D.bairros.forEach((b,n)=>{
   for (const l of b.l) grupos.bairros.add(linha(l.map(([u,v])=>[X(u), hTerr(u,v)+4, ZZ(v)]), '#fde047'));
   const y=hTerr(b.u,b.v), alto=y+R*(0.018+0.012*(n%3));
-  const s=placa(b.nome, b.pct===null?'':b.pct+'% alagado', b.pct>0?'#60a5fa':'#fde047', 0.00020);
+  const s=placa(b.nome, b.pct===null?'':b.pct+'% a mais alagado', b.pct>0?'#60a5fa':'#fde047', 0.00020);
   s.position.set(X(b.u),alto,ZZ(b.v));
   const haste=linha([[X(b.u),y,ZZ(b.v)],[X(b.u),alto,ZZ(b.v)]], '#fde047');
   grupos.bairros.add(haste, s);
   rotulos.push({s, haste, grupo:grupos.bairros, fonte:11, peso:b.pct||0});
 });
 D.pontos.forEach((m,n)=>{
-  const y=hTerr(m.u,m.v), alto=y+R*(0.07+0.022*(n%3)), c=m.alagado?'#ef4444':'#22c55e';
+  const y=hTerr(m.u,m.v), alto=y+R*(0.07+0.022*(n%3)), c={ALAGADO:'#ef4444',BAIXADA:'#eab308',SEGURO:'#22c55e'}[m.situacao];
   const bola=new THREE.Mesh(new THREE.SphereGeometry(R*0.004,16,12), new THREE.MeshBasicMaterial({color:c}));
   bola.position.set(X(m.u),y+R*0.003,ZZ(m.v));
-  const s=placa(m.nome, m.alagado?'ALAGADO':'SEGURO', c, 0.00024); s.position.set(X(m.u),alto,ZZ(m.v));
+  const s=placa(m.nome, m.situacao, c, 0.00024); s.position.set(X(m.u),alto,ZZ(m.v));
   const haste=linha([[X(m.u),y,ZZ(m.v)],[X(m.u),alto,ZZ(m.v)]], '#e2e8f0');
   grupos.marc.add(haste, bola, s);
   rotulos.push({s, haste, grupo:grupos.marc, fonte:12, peso:1000});   // marcadores têm prioridade
@@ -1228,7 +1237,17 @@ def main():
     )
 
     agua = agua_em_cache((chave, faixa_rio, sigma, limiar), cota_mde, conectada, d)
-    inundada = agua & ~d["rio"] & d["cidade"]
+    agua_ref = agua_em_cache(
+        (chave, faixa_rio, sigma, limiar),
+        COTA_REFERENCIA + OFFSET_REGUA_MDE,
+        conectada,
+        d,
+    )
+    submersa = agua & ~d["rio"] & d["cidade"]  # tudo o que o modelo cobre nesta cota
+    base_agua = submersa & agua_ref  # já coberto no nível de referência
+    inundada = submersa & ~agua_ref  # acréscimo em relação ao normal
+    acima_ref = round(cota_regua, 1) > COTA_REFERENCIA
+    ref_txt = f"{COTA_REFERENCIA:g}".replace(".", ",")
 
     # % alagado por bairro
     bairros, linhas_tabela = [], []
@@ -1243,9 +1262,12 @@ def main():
                 linhas_tabela.append(
                     {
                         "Bairro": b["nome"],
-                        "Alagado (%)": pct_b,
-                        "Alagado (ha)": round(
+                        f"Além de {ref_txt} m (%)": pct_b,
+                        f"Além de {ref_txt} m (ha)": round(
                             (inundada & terra).sum() * passo * passo / 1e4, 1
+                        ),
+                        f"Já baixo aos {ref_txt} m (ha)": round(
+                            (agua_ref & terra & d["cidade"]).sum() * passo * passo / 1e4, 1
                         ),
                     }
                 )
@@ -1277,23 +1299,37 @@ def main():
                 f"Imagem de satélite indisponível ({erro}). Mostrando a maquete ilustrada."
             )
     hectares = inundada.sum() * passo * passo / 10_000
+    hectares_base = base_agua.sum() * passo * passo / 10_000
 
-    perto = ndimage.binary_dilation(agua) if conectada else None
+    def teste_molhado(mascara, cota):
+        """Devolve uma função que diz se cada ponto fica submerso na cota (MDE)."""
+        perto = ndimage.binary_dilation(mascara) if conectada else None
 
-    def molhado(xs, ys):
-        col = np.clip(np.rint((np.asarray(xs) - x0) / passo).astype(int), 0, nx - 1)
-        lin = np.clip(np.rint((y1 - np.asarray(ys)) / passo).astype(int), 0, ny - 1)
-        cotas = amostrar(d["z"], x0, y1, passo, xs, ys)
-        return (cotas < cota_mde) & (perto[lin, col] if conectada else True)
+        def molhado(xs, ys):
+            col = np.clip(np.rint((np.asarray(xs) - x0) / passo).astype(int), 0, nx - 1)
+            lin = np.clip(np.rint((y1 - np.asarray(ys)) / passo).astype(int), 0, ny - 1)
+            cotas = amostrar(d["z"], x0, y1, passo, xs, ys)
+            return (cotas < cota) & (perto[lin, col] if conectada else True)
 
-    predios, atingidos = [], 0
+        return molhado
+
+    molhado = teste_molhado(agua, cota_mde)
+    molhado_ref = teste_molhado(agua_ref, COTA_REFERENCIA + OFFSET_REGUA_MDE)
+
+    predios, atingidos, ja_baixas = [], 0, 0
     if d["predios"]:
         todos = np.vstack([p["_xy"] for p in d["predios"]])
         estado = molhado(todos[:, 0], todos[:, 1])
+        estado_ref = molhado_ref(todos[:, 0], todos[:, 1])
         cortes = np.cumsum([len(p["_xy"]) for p in d["predios"]])[:-1]
-        for p, e in zip(d["predios"], np.split(estado, cortes)):
-            hit = bool(e.any())
-            atingidos += hit
+        for p, e, e_ref in zip(
+            d["predios"], np.split(estado, cortes), np.split(estado_ref, cortes)
+        ):
+            molhada, baixa = bool(e.any()), bool(e_ref.any())
+            atingidos += molhada and not baixa
+            ja_baixas += molhada and baixa
+            # acima da referência, a edificação baixa também está alagada no desenho
+            hit = molhada and (acima_ref or not baixa)
             item = {k: v for k, v in p.items() if k != "_xy"}
             item["hit"] = hit
             predios.append(item)
@@ -1304,26 +1340,36 @@ def main():
         if not (0 <= u <= (nx - 1) * passo and 0 <= v <= (ny - 1) * passo):
             fora.append(str(r["nome"]))
             continue
+        molhada = bool(molhado([r["E"]], [r["N"]])[0])
+        baixa = bool(molhado_ref([r["E"]], [r["N"]])[0])
+        # nunca mostra SEGURO para um ponto que o modelo cobre de água
+        if not molhada:
+            situacao = "SEGURO"
+        elif baixa and not acima_ref:
+            situacao = "BAIXADA"
+        else:
+            situacao = "ALAGADO"
         pontos.append(
             {
                 "nome": str(r["nome"]),
                 "u": u,
                 "v": v,
-                "alagado": bool(molhado([r["E"]], [r["N"]])[0]),
+                "situacao": situacao,
             }
         )
 
-    risco, cor_risco = classificar(cota_mde)
+    risco, cor_risco = classificar(cota_regua)
     st.markdown("### Dinâmica Fluvial do Rio Madeira – Humaitá/AM")
     pct = 100 * atingidos / len(predios) if predios else 0
     cota_txt = f"{cota_regua:.1f}".replace(".", ",")
-    ha_txt = f"{hectares:,.1f}".replace(",", "X").replace(".", ",").replace("X", ".")
+    def br(valor):
+        return f"{valor:,.1f}".replace(",", "X").replace(".", ",").replace("X", ".")
     st.markdown(
         f"""<div class="kpis">
 <div class="kpi"><small>Cota atual</small><b>{cota_txt} m</b></div>
-<div class="kpi"><small>Classificação de risco</small><b style="color:{cor_risco}">{risco}</b></div>
-<div class="kpi"><small>Área urbana/várzea submersa</small><b>{ha_txt} ha</b></div>
-<div class="kpi"><small>Edificações atingidas</small><b>{atingidos}</b> <small>{pct:.1f}% de {len(predios)} no recorte</small></div>
+<div class="kpi"><small>Classificação de risco (régua)</small><b style="color:{cor_risco}">{risco}</b></div>
+<div class="kpi"><small>Área alagada além do nível de {ref_txt} m</small><b>{br(hectares)} ha</b> <small>Fora da conta: {br(hectares_base)} ha de água/várzea já no nível de referência</small></div>
+<div class="kpi"><small>Edificações atingidas além do nível de {ref_txt} m</small><b>{atingidos}</b> <small>{br(pct)}% de {len(predios)} · Fora da conta: {ja_baixas} em terreno já baixo no modelo</small></div>
 </div>""",
         unsafe_allow_html=True,
     )
@@ -1345,7 +1391,8 @@ def main():
         "nivelRio": d["nivel_rio"],
         "z": b64(np.rint(relevo * 100).astype("<i2")),  # centímetros
         "rio": b64(reduzir(d["rio"], fator).astype("uint8")),
-        "agua": b64(reduzir(inundada, fator).astype("uint8")),
+        "agua": b64(reduzir(submersa, fator).astype("uint8")),
+        "base": b64(reduzir(base_agua, fator).astype("uint8")),
         "dentro": b64(reduzir(d["dentro"], fator).astype("uint8")),
         "imagem": imagem,
         "bairros": bairros,
@@ -1363,6 +1410,10 @@ def main():
         "Girar: arraste (1 dedo) · Zoom: pinça ou scroll · Mover: 2 dedos ou botão direito. "
         "N ↑ na vista de topo · relevo com exagero vertical."
     )
+    st.caption(
+        f"Verde-azulado no mapa: água ou terreno já baixo no modelo aos {ref_txt} m. "
+        "Azul: acréscimo acima desse nível. As faixas de risco seguem a cota da régua."
+    )
     st.caption(credito)
     st.caption(
         f"Lidos: {len(d['ruas'])} trechos de rua e {len(predios)} edificações mapeadas no OSM. "
@@ -1373,7 +1424,7 @@ def main():
     if linhas_tabela:
         st.markdown("#### Alagamento por bairro")
         st.dataframe(
-            pd.DataFrame(linhas_tabela).sort_values("Alagado (%)", ascending=False),
+            pd.DataFrame(linhas_tabela).sort_values(f"Além de {ref_txt} m (%)", ascending=False),
             hide_index=True,
         )
 
