@@ -1370,7 +1370,7 @@ def main():
             "Rio não detectado no MDE. Exporte o polígono do Rio Madeira como rio_humaita.geojson."
         )
     if avisos or notas:
-        with st.expander("ℹ️ Detalhes técnicos dos dados"):
+        with st.expander("Detalhes técnicos dos dados"):
             for aviso in avisos:
                 st.warning(aviso)
             for nota in notas:
