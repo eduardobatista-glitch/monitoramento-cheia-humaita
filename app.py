@@ -1201,8 +1201,8 @@ def main():
                 step=0.1,
                 help="Altitude no MDE que corresponde a 0 m na régua. Menor valor = menos água.",
             )
-            ex = st.slider("Exagero vertical do relevo", 1.0, 10.0, 2.5, 0.5)
-            ep = st.slider("Escala de altura de casas e árvores", 1.0, 4.0, 1.25, 0.25)
+            ex = st.slider("Exagero vertical do relevo", 1.0, 10.0, 1.5, 0.5)
+            ep = st.slider("Escala de altura de casas e árvores", 0.5, 4.0, 0.75, 0.25)
             faixa_rio = st.slider(
                 "Faixa do rio visível junto à orla (m)", 0, 800, 250, 50
             )
