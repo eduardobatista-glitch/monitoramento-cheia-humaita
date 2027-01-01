@@ -62,7 +62,7 @@ IBGE = (
     "https://geoftp.ibge.gov.br/organizacao_do_territorio/malhas_territoriais/"
     "malhas_de_setores_censitarios__divisoes_intramunicipais/censo_2022/"
 )
-AGENTE = {"User-Agent": "maquete-humaita/2.0 (projeto academico)"}
+AGENTE = {"User-Agent": "dinamica-fluvial-humaita/2.0 (projeto academico)"}
 # Lista de conferência (nomes vindos de base de CEP, não oficial)
 BAIRROS_REFERENCIA = [
     "Andaraí",
